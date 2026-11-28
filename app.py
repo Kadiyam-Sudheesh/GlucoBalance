@@ -20,6 +20,7 @@ from xhtml2pdf import pisa
 import io
 import uuid
 from dotenv import load_dotenv
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 load_dotenv()
@@ -33,8 +34,8 @@ def create_app() -> Flask:
     # Use PostgreSQL if DATABASE_URL is set, otherwise fallback to SQLite.
     db_url = os.environ.get("DATABASE_URL")
     if db_url:
-        if db_url.startswith("postgres://"):
-            db_url = db_url.replace("postgres://", "postgresql://", 1)
+        if db_url.startswith(("postgres://", "postgresql://")):
+            db_url = "postgresql+psycopg2://" + db_url.split("://", 1)[1]
         app.config['SQLALCHEMY_DATABASE_URI'] = db_url
     else:
         basedir = os.path.abspath(os.path.dirname(__file__))
@@ -71,10 +72,18 @@ def create_app() -> Flask:
     def require_login():
         """Global route protection."""
         # endpoints that do NOT require login
-        public_endpoints = ['login', 'signup', 'static', 'index']
+        public_endpoints = ['login', 'signup', 'static', 'index', 'readyz']
         
         if request.endpoint not in public_endpoints and "user_id" not in session:
             return redirect(url_for("login"))
+
+    @app.get("/readyz")
+    def readyz():
+        try:
+            db.session.execute(db.select(User.id).limit(1)).first()
+        except SQLAlchemyError:
+            return {"status": "unavailable"}, 503
+        return {"status": "ready"}, 200
 
     @app.route("/", methods=["GET"])
     def index():
